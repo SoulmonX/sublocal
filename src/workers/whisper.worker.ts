@@ -4,6 +4,13 @@ import type { CaptionSegment, ModelChoice } from '../types'
 // Fetch ONNX models from Hugging Face Hub and cache them in browser storage
 env.allowLocalModels = false
 
+// Load the ONNX Runtime WASM binary from jsDelivr CDN so Cloudflare's
+// 25 MiB per-file asset limit is never hit.
+if (env.backends.onnx.wasm) {
+  env.backends.onnx.wasm.wasmPaths =
+    'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/'
+}
+
 const MODEL_IDS: Record<ModelChoice, string> = {
   'tiny.en': 'onnx-community/whisper-tiny.en',
   base: 'onnx-community/whisper-base',
