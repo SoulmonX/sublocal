@@ -8,12 +8,14 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { formatDuration } from '../utils/audio'
+import type { CaptionStyle } from '../types'
 
 interface VideoPreviewProps {
   file: File
   mediaUrl: string
   mediaRef: RefObject<HTMLMediaElement | null>
   activeCaption: string | null
+  captionStyle: CaptionStyle
   duration: number | null
   sampleCount: number | null
   isExtracting: boolean
@@ -22,11 +24,30 @@ interface VideoPreviewProps {
   onClear: () => void
 }
 
+const POSITION_CLASSES = {
+  top: 'top-4',
+  middle: 'top-1/2 -translate-y-1/2',
+  bottom: 'bottom-14',
+}
+
+const SIZE_CLASSES = {
+  sm: 'text-xs',
+  md: 'text-sm',
+  lg: 'text-lg',
+}
+
+const COLOR_CLASSES = {
+  white: 'text-white',
+  yellow: 'text-yellow-300',
+  cyan: 'text-cyan-300',
+}
+
 export function VideoPreview({
   file,
   mediaUrl,
   mediaRef,
   activeCaption,
+  captionStyle,
   duration,
   sampleCount,
   isExtracting,
@@ -36,6 +57,16 @@ export function VideoPreview({
 }: VideoPreviewProps) {
   const isAudioOnly = file.type.startsWith('audio/')
   const sizeMB = (file.size / (1024 * 1024)).toFixed(1)
+
+  const overlayTextClass = [
+    'text-center font-bold leading-snug',
+    SIZE_CLASSES[captionStyle.size],
+    COLOR_CLASSES[captionStyle.color],
+    captionStyle.uppercase ? 'uppercase tracking-wide' : '',
+    captionStyle.backdrop === 'pill'
+      ? 'rounded-lg bg-black/80 px-3.5 py-1.5 shadow-lg backdrop-blur-xs'
+      : 'px-2 py-1 [text-shadow:_0_2px_6px_rgb(0_0_0_/_95%),_0_0_3px_rgb(0_0_0)]',
+  ].join(' ')
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
@@ -70,7 +101,7 @@ export function VideoPreview({
         </button>
       </div>
 
-      {/* Media Player + Live Subtitle Overlay */}
+      {/* Media Player + Live Styled Subtitle Overlay */}
       <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-black">
         {isAudioOnly ? (
           <div className="flex flex-col items-center justify-center gap-4 bg-slate-950 p-8">
@@ -104,10 +135,10 @@ export function VideoPreview({
               className="max-h-80 w-full object-contain"
             />
             {activeCaption && (
-              <div className="pointer-events-none absolute inset-x-4 bottom-14 flex justify-center">
-                <span className="rounded-lg bg-black/80 px-3.5 py-1.5 text-center text-sm font-semibold leading-snug text-white shadow-lg backdrop-blur-xs">
-                  {activeCaption}
-                </span>
+              <div
+                className={`pointer-events-none absolute inset-x-4 flex justify-center ${POSITION_CLASSES[captionStyle.position]}`}
+              >
+                <span className={overlayTextClass}>{activeCaption}</span>
               </div>
             )}
           </>

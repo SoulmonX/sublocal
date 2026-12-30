@@ -13,6 +13,7 @@ import {
 import { UploadZone } from './components/UploadZone'
 import { VideoPreview } from './components/VideoPreview'
 import { CaptionEditor } from './components/CaptionEditor'
+import { CaptionStyleBar } from './components/CaptionStyleBar'
 import { extractAudio16kMono } from './utils/audio'
 import { applyCaptionPreset, type CaptionPreset } from './utils/captions'
 import {
@@ -23,7 +24,12 @@ import {
   getBaseFileName,
 } from './utils/export'
 import { exportCaptionedVideo } from './utils/videoExport'
-import type { CaptionSegment, ModelChoice } from './types'
+import {
+  DEFAULT_CAPTION_STYLE,
+  type CaptionSegment,
+  type CaptionStyle,
+  type ModelChoice,
+} from './types'
 
 export function App() {
   const [file, setFile] = useState<File | null>(null)
@@ -43,6 +49,9 @@ export function App() {
   const [rawCaptions, setRawCaptions] = useState<CaptionSegment[]>([])
   const [captions, setCaptions] = useState<CaptionSegment[]>([])
   const [preset, setPreset] = useState<CaptionPreset>('standard')
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle>(
+    DEFAULT_CAPTION_STYLE
+  )
   const [currentTime, setCurrentTime] = useState(0)
   const [copied, setCopied] = useState(false)
   const [isExportingVideo, setIsExportingVideo] = useState(false)
@@ -235,6 +244,7 @@ export function App() {
       const { blob, extension } = await exportCaptionedVideo(
         file,
         captions,
+        captionStyle,
         setExportProgress
       )
       const baseName = getBaseFileName(file.name)
@@ -393,23 +403,32 @@ export function App() {
 
         {/* Two-Column Studio */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left: Upload / Media Preview */}
+          {/* Left: Upload / Media Preview + Style Controls */}
           <div className="lg:col-span-6">
             {!file || !mediaUrl ? (
               <UploadZone onFileSelect={setFile} />
             ) : (
-              <VideoPreview
-                file={file}
-                mediaUrl={mediaUrl}
-                mediaRef={mediaRef}
-                activeCaption={activeSegment?.text ?? null}
-                duration={duration}
-                sampleCount={audioData ? audioData.length : null}
-                isExtracting={isExtracting}
-                audioError={audioError}
-                onTimeUpdate={setCurrentTime}
-                onClear={() => setFile(null)}
-              />
+              <>
+                <VideoPreview
+                  file={file}
+                  mediaUrl={mediaUrl}
+                  mediaRef={mediaRef}
+                  activeCaption={activeSegment?.text ?? null}
+                  captionStyle={captionStyle}
+                  duration={duration}
+                  sampleCount={audioData ? audioData.length : null}
+                  isExtracting={isExtracting}
+                  audioError={audioError}
+                  onTimeUpdate={setCurrentTime}
+                  onClear={() => setFile(null)}
+                />
+                {isVideoFile && (
+                  <CaptionStyleBar
+                    style={captionStyle}
+                    onChange={setCaptionStyle}
+                  />
+                )}
+              </>
             )}
           </div>
 

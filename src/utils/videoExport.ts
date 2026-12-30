@@ -1,8 +1,20 @@
-import type { CaptionSegment } from '../types'
+import type { CaptionSegment, CaptionStyle } from '../types'
 
 export interface ExportedVideo {
   blob: Blob
   extension: 'mp4' | 'webm'
+}
+
+const COLOR_HEX = {
+  white: '#ffffff',
+  yellow: '#fde047',
+  cyan: '#67e8f9',
+}
+
+const SIZE_RATIO = {
+  sm: 0.036,
+  md: 0.048,
+  lg: 0.064,
 }
 
 function pickSupportedMimeType(): { mimeType: string; extension: 'mp4' | 'webm' } {
@@ -69,17 +81,19 @@ function drawRoundedRect(
 
 function drawCaptionOverlay(
   ctx: CanvasRenderingContext2D,
-  text: string,
+  rawText: string,
+  style: CaptionStyle,
   width: number,
   height: number
 ) {
-  const fontSize = Math.max(18, Math.round(height * 0.048))
+  const text = style.uppercase ? rawText.toUpperCase() : rawText
+  const fontSize = Math.max(16, Math.round(height * SIZE_RATIO[style.size]))
   const lineHeight = Math.round(fontSize * 1.32)
   const padX = Math.round(fontSize * 0.7)
   const padY = Math.round(fontSize * 0.42)
   const maxTextWidth = width * 0.84
 
-  ctx.font = `700 ${fontSize}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`
+  ctx.font = `800 ${fontSize}px system-ui, -apple-system, Segoe UI, Roboto, sans-serif`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
@@ -90,17 +104,29 @@ function drawCaptionOverlay(
   const boxW = widestLine + padX * 2
   const boxH = lines.length * lineHeight + padY * 2
   const boxX = (width - boxW) / 2
-  const boxY = height - boxH - Math.round(height * 0.07)
 
-  // Semi-transparent dark pill behind text
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.78)'
-  drawRoundedRect(ctx, boxX, boxY, boxW, boxH, Math.round(fontSize * 0.4))
-  ctx.fill()
+  let boxY = height - boxH - Math.round(height * 0.07)
+  if (style.position === 'top') {
+    boxY = Math.round(height * 0.06)
+  } else if (style.position === 'middle') {
+    boxY = (height - boxH) / 2
+  }
 
-  // Crisp white caption text
-  ctx.fillStyle = '#ffffff'
+  if (style.backdrop === 'pill') {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.78)'
+    drawRoundedRect(ctx, boxX, boxY, boxW, boxH, Math.round(fontSize * 0.4))
+    ctx.fill()
+  }
+
   lines.forEach((line, idx) => {
     const textY = boxY + padY + lineHeight * (idx + 0.5)
+    if (style.backdrop === 'outline') {
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.18))
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)'
+      ctx.strokeText(line, width / 2, textY)
+    }
+    ctx.fillStyle = COLOR_HEX[style.color]
     ctx.fillText(line, width / 2, textY)
   })
 }
@@ -108,6 +134,7 @@ function drawCaptionOverlay(
 export async function exportCaptionedVideo(
   file: File,
   captions: CaptionSegment[],
+  style: CaptionStyle,
   onProgress: (percent: number) => void
 ): Promise<ExportedVideo> {
   if (typeof MediaRecorder === 'undefined') {
@@ -129,7 +156,6 @@ export async function exportCaptionedVideo(
       video.onerror = () => reject(new Error('Failed to load video for export.'))
     })
 
-    // Cap resolution at 1080p so export stays smooth on laptops
     const maxEdge = 1920
     const scale = Math.min(
       1,
@@ -144,7 +170,6 @@ export async function exportCaptionedVideo(
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Could not initialize canvas renderer.')
 
-    // Route original audio into the recorded stream silently (no speaker echo)
     audioCtx = new AudioContext()
     await audioCtx.resume()
     const source = audioCtx.createMediaElementSource(video)
@@ -180,7 +205,7 @@ export async function exportCaptionedVideo(
       const t = video.currentTime
       const active = captions.find((seg) => t >= seg.start && t < seg.end)
       if (active) {
-        drawCaptionOverlay(ctx, active.text, width, height)
+        drawCaptionOverlay(ctx, active.text, style, width, height)
       }
 
       if (video.duration > 0) {
@@ -201,7 +226,6 @@ export async function exportCaptionedVideo(
       video.onended = () => resolve()
     })
 
-    // Draw one last frame before stopping
     ctx.drawImage(video, 0, 0, width, height)
     onProgress(100)
     recorder.stop()
