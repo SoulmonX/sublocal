@@ -1,5 +1,5 @@
 import { pipeline, env } from '@huggingface/transformers'
-import type { CaptionSegment, ModelChoice } from '../types'
+import type { CaptionSegment, ModelChoice, WhisperTask } from '../types'
 
 // Fetch ONNX models from Hugging Face Hub and cache them in browser storage
 env.allowLocalModels = false
@@ -21,6 +21,8 @@ interface TranscribeRequest {
   audio: Float32Array
   model: ModelChoice
   duration: number
+  language?: string
+  task?: WhisperTask
 }
 
 interface WhisperChunk {
@@ -110,7 +112,7 @@ async function getTranscriber(model: ModelChoice): Promise<PipelineFn> {
 }
 
 self.onmessage = async (event: MessageEvent<TranscribeRequest>) => {
-  const { type, audio, model, duration } = event.data
+  const { type, audio, model, duration, language, task } = event.data
   if (type !== 'transcribe') return
 
   try {
@@ -118,7 +120,10 @@ self.onmessage = async (event: MessageEvent<TranscribeRequest>) => {
 
     self.postMessage({
       type: 'status',
-      message: 'Transcribing audio locally...',
+      message:
+        model !== 'tiny.en' && task === 'translate'
+          ? 'Translating audio to English locally...'
+          : 'Transcribing audio locally...',
     })
 
     const options: Record<string, unknown> = {
@@ -127,9 +132,10 @@ self.onmessage = async (event: MessageEvent<TranscribeRequest>) => {
       return_timestamps: true,
     }
 
-    // Only pass task on multilingual models; .en models reject language/task args
+    // Only pass language/task on multilingual models; .en models reject them
     if (model !== 'tiny.en') {
-      options.task = 'transcribe'
+      options.language = language || 'english'
+      options.task = task || 'transcribe'
     }
 
     const output = await pipe(audio, options)

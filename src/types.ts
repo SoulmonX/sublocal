@@ -27,3 +27,28 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   backdrop: 'pill',
   uppercase: false,
 }
+
+export type WhisperTask = 'transcribe' | 'translate'
+
+export const WHISPER_LANGUAGES: Array<{ code: string; label: string }> = [
+  { code: 'english', label: 'English' },
+  { code: 'hindi', label: 'Hindi (हिन्दी)' },
+  { code: 'gujarati', label: 'Gujarati (ગુજરાતી)' },
+  { code: 'marathi', label: 'Marathi (मराठी)' },
+  { code: 'tamil', label: 'Tamil (தமிழ்)' },
+  { code: 'telugu', label: 'Telugu (తెలుగు)' },
+  { code: 'bengali', label: 'Bengali (বাংলা)' },
+  { code: 'urdu', label: 'Urdu (اردو)' },
+  { code: 'spanish', label: 'Spanish' },
+  { code: 'french', label: 'French' },
+  { code: 'german', label: 'German' },
+  { code: 'portuguese', label: 'Portuguese' },
+  { code: 'italian', label: 'Italian' },
+  { code: 'arabic', label: 'Arabic' },
+  { code: 'japanese', label: 'Japanese' },
+  { code: 'korean', label: 'Korean' },
+  { code: 'chinese', label: 'Chinese' },
+  { code: 'russian', label: 'Russian' },
+  { code: 'turkish', label: 'Turkish' },
+  { code: 'indonesian', label: 'Indonesian' },
+]

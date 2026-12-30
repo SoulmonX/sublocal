@@ -9,6 +9,7 @@ import {
   Copy,
   Check,
   Film,
+  Languages,
 } from 'lucide-react'
 import { UploadZone } from './components/UploadZone'
 import { VideoPreview } from './components/VideoPreview'
@@ -26,15 +27,19 @@ import {
 import { exportCaptionedVideo } from './utils/videoExport'
 import {
   DEFAULT_CAPTION_STYLE,
+  WHISPER_LANGUAGES,
   type CaptionSegment,
   type CaptionStyle,
   type ModelChoice,
+  type WhisperTask,
 } from './types'
 
 export function App() {
   const [file, setFile] = useState<File | null>(null)
   const [mediaUrl, setMediaUrl] = useState<string | null>(null)
   const [model, setModel] = useState<ModelChoice>('tiny.en')
+  const [language, setLanguage] = useState('english')
+  const [task, setTask] = useState<WhisperTask>('transcribe')
 
   const [audioData, setAudioData] = useState<Float32Array | null>(null)
   const [duration, setDuration] = useState<number | null>(null)
@@ -161,6 +166,8 @@ export function App() {
       audio: audioData,
       model,
       duration: duration ?? 0,
+      language,
+      task: language === 'english' ? 'transcribe' : task,
     })
   }
 
@@ -350,6 +357,64 @@ export function App() {
               )}
             </button>
           </div>
+
+          {/* Multilingual Language & Translate Bar (shown for Base model) */}
+          {model === 'base' && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-800/80 pt-3 text-xs">
+              <div className="flex items-center gap-2">
+                <Languages className="h-3.5 w-3.5 text-indigo-400" />
+                <label htmlFor="whisper-lang" className="text-slate-400">
+                  Spoken Language:
+                </label>
+                <select
+                  id="whisper-lang"
+                  disabled={isTranscribing}
+                  value={language}
+                  onChange={(e) => {
+                    const nextLang = e.target.value
+                    setLanguage(nextLang)
+                    if (nextLang === 'english') setTask('transcribe')
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-50"
+                >
+                  {WHISPER_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {language !== 'english' && (
+                <div className="flex items-center gap-1 rounded-lg bg-slate-950 p-1">
+                  <button
+                    type="button"
+                    disabled={isTranscribing}
+                    onClick={() => setTask('transcribe')}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      task === 'transcribe'
+                        ? 'bg-indigo-500 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Same Language
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isTranscribing}
+                    onClick={() => setTask('translate')}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      task === 'translate'
+                        ? 'bg-indigo-500 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Translate → English
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Model Download & Status Bar */}
           {(statusMessage || downloadProgress !== null) && (
