@@ -8,6 +8,7 @@ import {
   AlertCircle,
   Copy,
   Check,
+  Film,
 } from 'lucide-react'
 import { UploadZone } from './components/UploadZone'
 import { VideoPreview } from './components/VideoPreview'
@@ -21,6 +22,7 @@ import {
   downloadTextFile,
   getBaseFileName,
 } from './utils/export'
+import { exportCaptionedVideo } from './utils/videoExport'
 import type { CaptionSegment, ModelChoice } from './types'
 
 export function App() {
@@ -43,6 +45,8 @@ export function App() {
   const [preset, setPreset] = useState<CaptionPreset>('standard')
   const [currentTime, setCurrentTime] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [isExportingVideo, setIsExportingVideo] = useState(false)
+  const [exportProgress, setExportProgress] = useState(0)
 
   const workerRef = useRef<Worker | null>(null)
   const mediaRef = useRef<HTMLMediaElement | null>(null)
@@ -219,6 +223,38 @@ export function App() {
     setTimeout(() => setCopied(false), 1800)
   }
 
+  const isVideoFile = Boolean(file && !file.type.startsWith('audio/'))
+
+  const handleExportVideo = async () => {
+    if (!file || !isVideoFile || captions.length === 0 || isExportingVideo) return
+    setIsExportingVideo(true)
+    setExportProgress(0)
+    setTranscribeError(null)
+
+    try {
+      const { blob, extension } = await exportCaptionedVideo(
+        file,
+        captions,
+        setExportProgress
+      )
+      const baseName = getBaseFileName(file.name)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${baseName}-captioned.${extension}`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setTranscribeError(
+        err instanceof Error ? err.message : 'Video export failed.'
+      )
+    } finally {
+      setIsExportingVideo(false)
+    }
+  }
+
   const activeSegment =
     captions.find(
       (seg) => currentTime >= seg.start && currentTime < seg.end
@@ -333,7 +369,8 @@ export function App() {
           {duration !== null && duration > 900 && !isTranscribing && (
             <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              This clip is over 15 minutes. Browser transcription works best on desktop with the Tiny model for faster results.
+              This clip is over 15 minutes. Browser transcription works best on
+              desktop with the Tiny model for faster results.
             </div>
           )}
 
@@ -418,6 +455,26 @@ export function App() {
                     .{fmt}
                   </button>
                 ))}
+                {isVideoFile && (
+                  <button
+                    type="button"
+                    disabled={captions.length === 0 || isExportingVideo}
+                    onClick={() => void handleExportVideo()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                  >
+                    {isExportingVideo ? (
+                      <>
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Exporting {exportProgress}%
+                      </>
+                    ) : (
+                      <>
+                        <Film className="h-3 w-3" />
+                        Video
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -447,7 +504,8 @@ export function App() {
             )}
           </div>
         </div>
-{/* Trust & Privacy Strip */}
+
+        {/* Trust & Privacy Strip */}
         <section className="mt-10 grid grid-cols-1 gap-4 border-t border-slate-800/80 pt-8 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-4">
             <h3 className="text-sm font-semibold text-white">Zero Uploads</h3>
@@ -475,7 +533,6 @@ export function App() {
             </p>
           </div>
         </section>
-
       </main>
     </div>
   )
