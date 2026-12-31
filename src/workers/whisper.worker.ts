@@ -4,11 +4,25 @@ import type { CaptionSegment, ModelChoice, WhisperTask } from '../types'
 // Fetch ONNX models from Hugging Face Hub and cache them in browser storage
 env.allowLocalModels = false
 
-// Load the ONNX Runtime WASM binary from jsDelivr CDN so Cloudflare's
-// 25 MiB per-file asset limit is never hit.
+function isIOSDevice(): boolean {
+  const ua = navigator.userAgent || ''
+  const maxTouchPoints =
+    typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && maxTouchPoints > 1)
+  )
+}
+
+// Load the ONNX Runtime WASM binary from jsDelivr CDN so static host
+// per-file asset limits are never hit.
 if (env.backends.onnx.wasm) {
   env.backends.onnx.wasm.wasmPaths =
     'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/'
+  // Keep WASM single-threaded on iOS to stay well under Safari's per-tab RAM cap
+  if (isIOSDevice()) {
+    env.backends.onnx.wasm.numThreads = 1
+  }
 }
 
 const MODEL_IDS: Record<ModelChoice, string> = {
@@ -35,15 +49,24 @@ interface WhisperResult {
   chunks?: WhisperChunk[]
 }
 
-type PipelineFn = (
+type PipelineFn = ((
   audio: Float32Array,
   options: Record<string, unknown>
-) => Promise<WhisperResult>
+) => Promise<WhisperResult>) & {
+  dispose?: () => Promise<void>
+}
 
 let loadedModel: ModelChoice | null = null
 let transcriber: PipelineFn | null = null
 
 async function pickDevice(): Promise<'webgpu' | 'wasm'> {
+  // iOS Safari's WebGPU execution provider frequently hits Safari's strict
+  // per-tab GPU memory cap during Whisper inference, causing a silent tab reload.
+  // Force CPU WASM on iPhone/iPad for reliable transcription.
+  if (isIOSDevice()) {
+    return 'wasm'
+  }
+
   try {
     const nav = navigator as Navigator & {
       gpu?: { requestAdapter: () => Promise<unknown | null> }
@@ -62,6 +85,17 @@ async function getTranscriber(model: ModelChoice): Promise<PipelineFn> {
   if (transcriber && loadedModel === model) {
     return transcriber
   }
+
+  // Release any previously loaded model to avoid doubling RAM usage on mobile
+  if (transcriber?.dispose) {
+    try {
+      await transcriber.dispose()
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+  transcriber = null
+  loadedModel = null
 
   const modelId = MODEL_IDS[model]
   const device = await pickDevice()
