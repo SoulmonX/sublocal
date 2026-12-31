@@ -164,28 +164,135 @@ function drawCaptionOverlay(
   })
 }
 
-export async function exportCaptionedVideo(
+/**
+ * High-quality, frame-accurate offline MP4 export using WebCodecs via mediabunny.
+ * - Never drops or freezes frames (not tied to real-time playback)
+ * - Stream-copies original stereo audio untouched
+ * - Preserves crisp HD quality and proper portrait rotation on iPhone .mov clips
+ */
+async function exportViaMediabunny(
+  file: File,
+  captions: CaptionSegment[],
+  style: CaptionStyle,
+  onProgress: (percent: number) => void
+): Promise<ExportedVideo> {
+  if (
+    typeof VideoDecoder === 'undefined' ||
+    typeof VideoEncoder === 'undefined'
+  ) {
+    throw new Error('WebCodecs is unavailable in this browser.')
+  }
+
+  const {
+    ALL_FORMATS,
+    BlobSource,
+    BufferTarget,
+    Conversion,
+    Input,
+    Mp4OutputFormat,
+    Output,
+    QUALITY_HIGH,
+  } = await import('mediabunny')
+
+  const input = new Input({
+    formats: ALL_FORMATS,
+    source: new BlobSource(file),
+  })
+
+  try {
+    const videoTrack = await input.getPrimaryVideoTrack()
+    if (!videoTrack) {
+      throw new Error('No video track found in this file.')
+    }
+
+    const srcW = videoTrack.displayWidth || 1280
+    const srcH = videoTrack.displayHeight || 720
+    const maxEdge = isIOSDevice() ? 1280 : 1920
+    const scale = Math.min(1, maxEdge / Math.max(srcW, srcH))
+    // H.264 requires even pixel dimensions
+    const outW = Math.max(2, Math.round(srcW * scale) & ~1)
+    const outH = Math.max(2, Math.round(srcH * scale) & ~1)
+
+    const canvas = document.createElement('canvas')
+    canvas.width = outW
+    canvas.height = outH
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Could not initialize canvas renderer.')
+
+    const target = new BufferTarget()
+    const output = new Output({
+      format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+      target,
+    })
+
+    const conversion = await Conversion.init({
+      input,
+      output,
+      tracks: 'primary',
+      showWarnings: false,
+      video: {
+        codec: 'avc',
+        quality: QUALITY_HIGH,
+        width: outW,
+        height: outH,
+        processedWidth: outW,
+        processedHeight: outH,
+        allowTransformationMetadata: false,
+        process: (sample) => {
+          ctx.clearRect(0, 0, outW, outH)
+          sample.draw(ctx, 0, 0, outW, outH)
+          const t = sample.timestamp
+          const active = captions.find((seg) => t >= seg.start && t < seg.end)
+          if (active) {
+            drawCaptionOverlay(ctx, active.text, style, outW, outH)
+          }
+          return canvas
+        },
+      },
+    })
+
+    if (!conversion.isValid) {
+      throw new Error('WebCodecs conversion is not supported for this file.')
+    }
+
+    conversion.onProgress = (progress) => {
+      onProgress(Math.min(99, Math.round(progress * 100)))
+    }
+
+    await conversion.execute()
+
+    if (!target.buffer || target.buffer.byteLength === 0) {
+      throw new Error('Export produced an empty video file.')
+    }
+
+    onProgress(100)
+    return {
+      blob: new Blob([target.buffer], { type: 'video/mp4' }),
+      extension: 'mp4',
+      mimeType: 'video/mp4',
+    }
+  } finally {
+    input.dispose()
+  }
+}
+
+/**
+ * Fallback real-time MediaRecorder export for browsers without WebCodecs.
+ */
+async function exportViaMediaRecorder(
   file: File,
   captions: CaptionSegment[],
   style: CaptionStyle,
   onProgress: (percent: number) => void,
-  audio16kMono?: Float32Array | null
+  audio16kMono?: Float32Array | null,
+  preUnlockedAudioCtx?: AudioContext | null
 ): Promise<ExportedVideo> {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('Your browser does not support local video export.')
   }
 
   const ios = isIOSDevice()
-
-  // IMPORTANT for iOS Safari: create and resume AudioContext synchronously
-  // inside the user tap gesture before any `await`.
-  let audioCtx: AudioContext | null = null
-  try {
-    audioCtx = createAudioContext()
-    void audioCtx.resume().catch(() => {})
-  } catch {
-    audioCtx = null
-  }
+  const audioCtx = preUnlockedAudioCtx ?? null
 
   const videoUrl = URL.createObjectURL(file)
   const video = document.createElement('video')
@@ -194,19 +301,18 @@ export async function exportCaptionedVideo(
   video.setAttribute('playsinline', '')
   video.setAttribute('webkit-playsinline', '')
   video.preload = 'auto'
-  // On iOS Safari, muting the hidden video guarantees video.play() is never
-  // blocked after async awaits, while we feed the extracted audio buffer
-  // directly into MediaStreamDestination.
   if (ios) {
     video.muted = true
   }
-  // Attach off-screen so iOS Safari actively decodes video frames to canvas
+  // Keep inside the viewport (tiny & transparent behind page) so mobile Safari
+  // never throttles or freezes video frame decoding during export.
   video.style.position = 'fixed'
-  video.style.left = '-9999px'
+  video.style.left = '0'
   video.style.top = '0'
-  video.style.width = '1px'
-  video.style.height = '1px'
-  video.style.opacity = '0.01'
+  video.style.width = '2px'
+  video.style.height = '2px'
+  video.style.opacity = '0.001'
+  video.style.zIndex = '-1'
   video.style.pointerEvents = 'none'
   document.body.appendChild(video)
   video.load()
@@ -225,13 +331,11 @@ export async function exportCaptionedVideo(
       video.onerror = () => reject(new Error('Failed to load video for export.'))
     })
 
-    // Keep resolution reasonable on iPhone so Safari never runs out of memory
     const maxEdge = ios ? 1280 : 1920
     const scale = Math.min(
       1,
       maxEdge / Math.max(video.videoWidth || 1280, video.videoHeight || 720)
     )
-    // H.264 requires even pixel dimensions
     const width = Math.max(2, Math.round((video.videoWidth || 1280) * scale) & ~1)
     const height = Math.max(2, Math.round((video.videoHeight || 720) * scale) & ~1)
 
@@ -250,7 +354,6 @@ export async function exportCaptionedVideo(
       const destination = audioCtx.createMediaStreamDestination()
 
       if (ios && audio16kMono && audio16kMono.length > 0) {
-        // Feed already-extracted 16 kHz mono audio into the recorder stream
         const audioBuffer = audioCtx.createBuffer(1, audio16kMono.length, 16000)
         audioBuffer.copyToChannel(new Float32Array(audio16kMono), 0)
         bufferAudioSource = audioCtx.createBufferSource()
@@ -268,7 +371,7 @@ export async function exportCaptionedVideo(
     const picked = pickSupportedMimeType()
 
     const recorderOptions: MediaRecorderOptions = {
-      videoBitsPerSecond: ios ? 2_500_000 : 4_000_000,
+      videoBitsPerSecond: ios ? 6_000_000 : 8_000_000,
     }
     if (picked.mimeType) {
       recorderOptions.mimeType = picked.mimeType
@@ -278,7 +381,6 @@ export async function exportCaptionedVideo(
     try {
       recorder = new MediaRecorder(combinedStream, recorderOptions)
     } catch {
-      // Fallback: let browser choose its native default options
       recorder = new MediaRecorder(combinedStream)
     }
 
@@ -324,7 +426,6 @@ export async function exportCaptionedVideo(
     }
 
     video.currentTime = 0
-    // Wait briefly for the first frame to be drawable before starting
     await new Promise<void>((resolve) => {
       if (video.readyState >= 2) {
         resolve()
@@ -335,10 +436,8 @@ export async function exportCaptionedVideo(
       setTimeout(done, 800)
     })
 
-    // Draw initial frame so canvas stream immediately has pixels
     ctx.drawImage(video, 0, 0, width, height)
 
-    // On iOS Safari, passing a timeslice to recorder.start() can corrupt MP4s
     if (ios) {
       recorder.start()
     } else {
@@ -391,6 +490,40 @@ export async function exportCaptionedVideo(
     video.load()
     video.remove()
     URL.revokeObjectURL(videoUrl)
+  }
+}
+
+export async function exportCaptionedVideo(
+  file: File,
+  captions: CaptionSegment[],
+  style: CaptionStyle,
+  onProgress: (percent: number) => void,
+  audio16kMono?: Float32Array | null
+): Promise<ExportedVideo> {
+  // Synchronously unlock AudioContext during the click gesture in case we need
+  // the MediaRecorder fallback on browsers without WebCodecs.
+  let audioCtx: AudioContext | null = null
+  try {
+    audioCtx = createAudioContext()
+    void audioCtx.resume().catch(() => {})
+  } catch {
+    audioCtx = null
+  }
+
+  try {
+    return await exportViaMediabunny(file, captions, style, onProgress)
+  } catch (err) {
+    console.warn('WebCodecs MP4 export unavailable, falling back to MediaRecorder:', err)
+    onProgress(0)
+    return await exportViaMediaRecorder(
+      file,
+      captions,
+      style,
+      onProgress,
+      audio16kMono,
+      audioCtx
+    )
+  } finally {
     if (audioCtx) {
       await audioCtx.close().catch(() => {})
     }
