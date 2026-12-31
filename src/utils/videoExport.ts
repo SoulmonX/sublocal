@@ -233,8 +233,6 @@ async function exportViaMediabunny(
       video: {
         codec: 'avc',
         quality: QUALITY_HIGH,
-        width: outW,
-        height: outH,
         processedWidth: outW,
         processedHeight: outH,
         allowTransformationMetadata: false,
@@ -438,15 +436,15 @@ async function exportViaMediaRecorder(
 
     ctx.drawImage(video, 0, 0, width, height)
 
+    await video.play()
+    const startOffset = Math.max(0, video.currentTime || 0)
     if (ios) {
       recorder.start()
     } else {
       recorder.start(250)
     }
-
-    await video.play()
     if (bufferAudioSource) {
-      bufferAudioSource.start(0)
+      bufferAudioSource.start(0, startOffset)
     }
     rafId = requestAnimationFrame(renderFrame)
 
