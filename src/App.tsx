@@ -61,6 +61,7 @@ export function App() {
   const [copied, setCopied] = useState(false)
   const [isExportingVideo, setIsExportingVideo] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
+  const [isLoadingSample, setIsLoadingSample] = useState(false)
 
   const workerRef = useRef<Worker | null>(null)
   const mediaRef = useRef<HTMLMediaElement | null>(null)
@@ -151,6 +152,27 @@ export function App() {
       URL.revokeObjectURL(url)
     }
   }, [file])
+
+  const handleLoadSample = async () => {
+    if (isLoadingSample) return
+    setIsLoadingSample(true)
+    setAudioError(null)
+    try {
+      const res = await fetch('/sample.wav')
+      if (!res.ok) throw new Error('Sample clip could not be loaded.')
+      const blob = await res.blob()
+      const sampleFile = new File([blob], 'sample-jfk-11s.wav', {
+        type: 'audio/wav',
+      })
+      setFile(sampleFile)
+    } catch (err) {
+      setTranscribeError(
+        err instanceof Error ? err.message : 'Could not load sample clip.'
+      )
+    } finally {
+      setIsLoadingSample(false)
+    }
+  }
 
   const handleGenerate = () => {
     if (!audioData || !workerRef.current || isTranscribing) return
@@ -527,7 +549,11 @@ export function App() {
           {/* Left: Upload / Media Preview + Style Controls */}
           <div className="lg:col-span-6">
             {!file || !mediaUrl ? (
-              <UploadZone onFileSelect={setFile} />
+              <UploadZone
+                onFileSelect={setFile}
+                onLoadSample={() => void handleLoadSample()}
+                isLoadingSample={isLoadingSample}
+              />
             ) : (
               <>
                 <VideoPreview
