@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import {
   FileVideo,
   FileAudio,
@@ -8,12 +8,14 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { formatDuration } from '../utils/audio'
-import type { CaptionStyle } from '../types'
+import { buildVTT } from '../utils/export'
+import type { CaptionSegment, CaptionStyle } from '../types'
 
 interface VideoPreviewProps {
   file: File
   mediaUrl: string
   mediaRef: RefObject<HTMLMediaElement | null>
+  captions: CaptionSegment[]
   activeCaption: string | null
   captionStyle: CaptionStyle
   duration: number | null
@@ -47,6 +49,7 @@ export function VideoPreview({
   file,
   mediaUrl,
   mediaRef,
+  captions,
   activeCaption,
   captionStyle,
   duration,
@@ -58,6 +61,46 @@ export function VideoPreview({
 }: VideoPreviewProps) {
   const isAudioOnly = file.type.startsWith('audio/')
   const sizeMB = (file.size / (1024 * 1024)).toFixed(1)
+  const [vttUrl, setVttUrl] = useState<string | null>(null)
+
+  // Generate a WebVTT track so if an iPhone user intentionally taps fullscreen,
+  // native iOS subtitles still appear inside the fullscreen player.
+  useEffect(() => {
+    if (isAudioOnly || captions.length === 0) {
+      setVttUrl(null)
+      return
+    }
+    const vttBlob = new Blob([buildVTT(captions)], { type: 'text/vtt' })
+    const url = URL.createObjectURL(vttBlob)
+    setVttUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [captions, isAudioOnly])
+
+  // Keep the native <track> hidden during inline playback (so we never show
+  // double captions) and enable it only during iOS native fullscreen playback.
+  useEffect(() => {
+    const el = mediaRef.current
+    if (!el || isAudioOnly) return
+
+    const setTrackMode = (mode: TextTrackMode) => {
+      for (let i = 0; i < el.textTracks.length; i++) {
+        el.textTracks[i].mode = mode
+      }
+    }
+
+    setTrackMode('disabled')
+
+    const onBeginFullscreen = () => setTrackMode('showing')
+    const onEndFullscreen = () => setTrackMode('disabled')
+
+    el.addEventListener('webkitbeginfullscreen', onBeginFullscreen)
+    el.addEventListener('webkitendfullscreen', onEndFullscreen)
+
+    return () => {
+      el.removeEventListener('webkitbeginfullscreen', onBeginFullscreen)
+      el.removeEventListener('webkitendfullscreen', onEndFullscreen)
+    }
+  }, [mediaRef, vttUrl, isAudioOnly])
 
   const overlayTextClass = [
     'max-w-[92%] text-center font-bold leading-snug',
@@ -130,11 +173,16 @@ export function VideoPreview({
                 mediaRef.current = el
               }}
               controls
+              playsInline
               src={mediaUrl}
               onTimeUpdate={(e) => onTimeUpdate(e.currentTarget.currentTime)}
               onSeeked={(e) => onTimeUpdate(e.currentTarget.currentTime)}
               className="max-h-96 w-full object-contain"
-            />
+            >
+              {vttUrl && (
+                <track kind="subtitles" label="SubLocal" src={vttUrl} />
+              )}
+            </video>
             {activeCaption && (
               <div
                 className={`pointer-events-none absolute inset-x-2.5 sm:inset-x-4 flex justify-center ${POSITION_CLASSES[captionStyle.position]}`}

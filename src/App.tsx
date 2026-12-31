@@ -674,6 +674,7 @@ export function App() {
                   file={file}
                   mediaUrl={mediaUrl}
                   mediaRef={mediaRef}
+                  captions={captions}
                   activeCaption={activeSegment?.text ?? null}
                   captionStyle={captionStyle}
                   duration={duration}
