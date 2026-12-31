@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,8 +14,17 @@
       content="Transcribe video and audio to SRT/VTT/TXT 100% locally in your browser. Zero uploads, no watermarks, free forever."
     />
     <meta property="og:type" content="website" />
+    <script>
+      ;(function () {
+        try {
+          var saved = localStorage.getItem('sublocal-theme')
+          var isDark = saved ? saved === 'dark' : true
+          document.documentElement.classList.toggle('dark', isDark)
+        } catch (e) {}
+      })()
+    </script>
   </head>
-  <body class="bg-slate-950 text-slate-100 antialiased">
+  <body class="bg-slate-50 text-slate-900 antialiased transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

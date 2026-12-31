@@ -31,9 +31,9 @@ const POSITION_CLASSES = {
 }
 
 const SIZE_CLASSES = {
-  sm: 'text-xs',
-  md: 'text-sm',
-  lg: 'text-lg',
+  sm: 'text-sm',
+  md: 'text-base',
+  lg: 'text-xl',
 }
 
 const COLOR_CLASSES = {
@@ -64,27 +64,27 @@ export function VideoPreview({
     COLOR_CLASSES[captionStyle.color],
     captionStyle.uppercase ? 'uppercase tracking-wide' : '',
     captionStyle.backdrop === 'pill'
-      ? 'rounded-lg bg-black/80 px-3.5 py-1.5 shadow-lg backdrop-blur-xs'
+      ? 'rounded-xl bg-black/80 px-4 py-2 shadow-lg backdrop-blur-xs'
       : 'px-2 py-1 [text-shadow:_0_2px_6px_rgb(0_0_0_/_95%),_0_0_3px_rgb(0_0_0)]',
   ].join(' ')
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
+    <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/75">
       {/* File Header */}
       <div className="mb-4 flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-400">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-100 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
             {isAudioOnly ? (
-              <FileAudio className="h-5 w-5" />
+              <FileAudio className="h-6 w-6" />
             ) : (
-              <FileVideo className="h-5 w-5" />
+              <FileVideo className="h-6 w-6" />
             )}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">
+            <p className="truncate text-base font-bold text-slate-900 dark:text-white">
               {file.name}
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
               {sizeMB} MB
               {duration !== null && ` · ${formatDuration(duration)}`}
             </p>
@@ -94,20 +94,20 @@ export function VideoPreview({
         <button
           type="button"
           onClick={onClear}
-          className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+          className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
           title="Remove file"
         >
-          <X className="h-4 w-4" />
+          <X className="h-5 w-5" />
         </button>
       </div>
 
       {/* Media Player + Live Styled Subtitle Overlay */}
-      <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-black">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-black dark:border-slate-800">
         {isAudioOnly ? (
-          <div className="flex flex-col items-center justify-center gap-4 bg-slate-950 p-8">
-            <FileAudio className="h-10 w-10 text-indigo-400/80" />
+          <div className="flex flex-col items-center justify-center gap-4 bg-slate-100 p-8 dark:bg-slate-950">
+            <FileAudio className="h-12 w-12 text-indigo-500 dark:text-indigo-400/80" />
             {activeCaption && (
-              <p className="max-w-md rounded-lg bg-slate-900 px-4 py-2 text-center text-sm font-medium text-white">
+              <p className="max-w-md rounded-xl bg-white px-4 py-2.5 text-center text-base font-semibold text-slate-900 shadow-sm dark:bg-slate-900 dark:text-white">
                 {activeCaption}
               </p>
             )}
@@ -132,7 +132,7 @@ export function VideoPreview({
               src={mediaUrl}
               onTimeUpdate={(e) => onTimeUpdate(e.currentTarget.currentTime)}
               onSeeked={(e) => onTimeUpdate(e.currentTarget.currentTime)}
-              className="max-h-80 w-full object-contain"
+              className="max-h-96 w-full object-contain"
             />
             {activeCaption && (
               <div
@@ -148,21 +148,21 @@ export function VideoPreview({
       {/* Audio Extraction Status */}
       <div className="mt-4">
         {isExtracting && (
-          <div className="flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-300">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-medium text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-300">
             <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
             Extracting 16 kHz mono audio locally...
           </div>
         )}
 
         {!isExtracting && audioError && (
-          <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
             <AlertCircle className="h-4 w-4 shrink-0" />
             {audioError}
           </div>
         )}
 
         {!isExtracting && !audioError && sampleCount !== null && (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0" />
             Audio ready for Whisper ({sampleCount.toLocaleString()} samples @ 16 kHz)
           </div>

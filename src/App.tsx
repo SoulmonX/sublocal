@@ -10,6 +10,8 @@ import {
   Check,
   Film,
   Languages,
+  Sun,
+  Moon,
 } from 'lucide-react'
 import { UploadZone } from './components/UploadZone'
 import { VideoPreview } from './components/VideoPreview'
@@ -34,7 +36,20 @@ import {
   type WhisperTask,
 } from './types'
 
+type ThemeMode = 'dark' | 'light'
+
+function getInitialTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem('sublocal-theme')
+    if (saved === 'light' || saved === 'dark') return saved
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dark'
+}
+
 export function App() {
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme)
   const [file, setFile] = useState<File | null>(null)
   const [mediaUrl, setMediaUrl] = useState<string | null>(null)
   const [model, setModel] = useState<ModelChoice>('tiny.en')
@@ -65,6 +80,16 @@ export function App() {
 
   const workerRef = useRef<Worker | null>(null)
   const mediaRef = useRef<HTMLMediaElement | null>(null)
+
+  // Sync dark/light mode class on <html> and persist preference
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark')
+    try {
+      localStorage.setItem('sublocal-theme', theme)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme])
 
   // Start the background Whisper Web Worker once
   useEffect(() => {
@@ -356,63 +381,98 @@ export function App() {
     ) ?? null
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
       {/* Top Bar */}
-      <header className="border-b border-slate-800/80 bg-slate-950/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500 text-white">
-              <Subtitles className="h-5 w-5" />
+      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/85">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-sm">
+              <Subtitles className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-base font-bold tracking-tight text-white">
+              <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
                 SubLocal
               </h1>
-              <p className="text-xs text-slate-400">
-                Browser-only AI auto-subtitles
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Browser-only AI subtitle studio
               </p>
             </div>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            100% Local · Zero Uploads
+          <div className="flex items-center gap-2.5">
+            <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-sm font-semibold text-emerald-700 sm:inline-flex dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <ShieldCheck className="h-4 w-4" />
+              100% Local · Zero Uploads
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+              aria-label="Toggle dark and light mode"
+              className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun className="h-4 w-4 text-amber-400" />
+                  <span>Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-4 w-4 text-indigo-600" />
+                  <span>Dark</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       </header>
 
       {/* Main Workspace */}
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+        {/* Friendly Hero Intro */}
+        <section className="mb-8 text-center sm:text-left">
+          <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl dark:text-white">
+            Private AI Subtitles,{' '}
+            <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent dark:from-indigo-400 dark:to-violet-400">
+              Right in Your Browser
+            </span>
+          </h2>
+          <p className="mt-2 max-w-2xl text-base text-slate-600 sm:text-lg dark:text-slate-400">
+            Drop any video or audio file to generate, edit, style, and export
+            captions locally—no uploads, no sign-up, and no watermarks.
+          </p>
+        </section>
+
         {/* Model & Action Bar */}
-        <section className="mb-6 rounded-2xl border border-slate-800 bg-slate-900/70 p-4">
+        <section className="mb-7 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/75">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-1 text-xs font-medium uppercase tracking-wider text-slate-400">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="mr-1 text-sm font-semibold text-slate-600 dark:text-slate-400">
                 Whisper Model:
               </span>
               <button
                 type="button"
                 disabled={isTranscribing}
                 onClick={() => setModel('tiny.en')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
                   model === 'tiny.en'
-                    ? 'bg-indigo-500 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    ? 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
-                Tiny · English (Fast ~40 MB)
+                Tiny · English (Fast)
               </button>
               <button
                 type="button"
                 disabled={isTranscribing}
                 onClick={() => setModel('base')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${
+                className={`rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
                   model === 'base'
-                    ? 'bg-indigo-500 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    ? 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
-                Base · Multilingual (~75 MB)
+                Base · Multilingual
               </button>
             </div>
 
@@ -420,16 +480,16 @@ export function App() {
               type="button"
               onClick={handleGenerate}
               disabled={!audioData || isExtracting || isTranscribing}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-6 py-3 text-base font-bold text-white shadow-sm transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-indigo-500 dark:hover:bg-indigo-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
             >
               {isTranscribing ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-5 w-5 animate-spin" />
                   Transcribing...
                 </>
               ) : (
                 <>
-                  <Sparkles className="h-4 w-4" />
+                  <Sparkles className="h-5 w-5" />
                   {isExtracting ? 'Preparing Audio...' : 'Generate Subtitles'}
                 </>
               )}
@@ -438,10 +498,13 @@ export function App() {
 
           {/* Multilingual Language & Translate Bar (shown for Base model) */}
           {model === 'base' && (
-            <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-800/80 pt-3 text-xs">
-              <div className="flex items-center gap-2">
-                <Languages className="h-3.5 w-3.5 text-indigo-400" />
-                <label htmlFor="whisper-lang" className="text-slate-400">
+            <div className="mt-4 flex flex-wrap items-center gap-3.5 border-t border-slate-200 pt-4 text-sm dark:border-slate-800/80">
+              <div className="flex items-center gap-2.5">
+                <Languages className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                <label
+                  htmlFor="whisper-lang"
+                  className="font-medium text-slate-600 dark:text-slate-400"
+                >
                   Spoken Language:
                 </label>
                 <select
@@ -453,7 +516,7 @@ export function App() {
                     setLanguage(nextLang)
                     if (nextLang === 'english') setTask('transcribe')
                   }}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-500 disabled:opacity-50"
+                  className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-900 outline-none focus:border-indigo-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
                 >
                   {WHISPER_LANGUAGES.map((lang) => (
                     <option key={lang.code} value={lang.code}>
@@ -464,15 +527,15 @@ export function App() {
               </div>
 
               {language !== 'english' && (
-                <div className="flex items-center gap-1 rounded-lg bg-slate-950 p-1">
+                <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-950">
                   <button
                     type="button"
                     disabled={isTranscribing}
                     onClick={() => setTask('transcribe')}
-                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
                       task === 'transcribe'
-                        ? 'bg-indigo-500 text-white'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-indigo-600 text-white dark:bg-indigo-500'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     Same Language
@@ -481,10 +544,10 @@ export function App() {
                     type="button"
                     disabled={isTranscribing}
                     onClick={() => setTask('translate')}
-                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
                       task === 'translate'
-                        ? 'bg-indigo-500 text-white'
-                        : 'text-slate-400 hover:text-white'
+                        ? 'bg-indigo-600 text-white dark:bg-indigo-500'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
                     }`}
                   >
                     Translate → English
@@ -496,22 +559,22 @@ export function App() {
 
           {/* Model Download & Status Bar */}
           {(statusMessage || downloadProgress !== null) && (
-            <div className="mt-4 border-t border-slate-800 pt-3">
-              <div className="flex items-center justify-between text-xs text-slate-300">
+            <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <div className="flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-300">
                 <span className="flex items-center gap-2">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600 dark:text-indigo-400" />
                   {statusMessage}
                 </span>
                 {downloadProgress !== null && (
-                  <span className="font-mono text-indigo-300">
+                  <span className="font-mono font-bold text-indigo-600 dark:text-indigo-300">
                     {downloadProgress}%
                   </span>
                 )}
               </div>
               {downloadProgress !== null && (
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                   <div
-                    className="h-full rounded-full bg-indigo-500 transition-all duration-150"
+                    className="h-full rounded-full bg-indigo-600 transition-all duration-150 dark:bg-indigo-500"
                     style={{ width: `${downloadProgress}%` }}
                   />
                 </div>
@@ -520,7 +583,7 @@ export function App() {
           )}
 
           {duration !== null && duration > 900 && !isTranscribing && (
-            <div className="mt-4 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+            <div className="mt-4 flex items-center gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
               <AlertCircle className="h-4 w-4 shrink-0" />
               This clip is over 15 minutes. Browser transcription works best on
               desktop with the Tiny model for faster results.
@@ -528,7 +591,7 @@ export function App() {
           )}
 
           {transcribeError && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
               <span className="flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 {transcribeError}
@@ -536,7 +599,7 @@ export function App() {
               <button
                 type="button"
                 onClick={handleGenerate}
-                className="rounded-lg bg-rose-500/20 px-2.5 py-1 font-medium text-rose-200 transition hover:bg-rose-500/30"
+                className="rounded-xl bg-rose-100 px-3 py-1.5 font-semibold text-rose-700 transition hover:bg-rose-200 dark:bg-rose-500/20 dark:text-rose-200 dark:hover:bg-rose-500/30"
               >
                 Retry
               </button>
@@ -545,7 +608,7 @@ export function App() {
         </section>
 
         {/* Two-Column Studio */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-7 lg:grid-cols-12">
           {/* Left: Upload / Media Preview + Style Controls */}
           <div className="lg:col-span-6">
             {!file || !mediaUrl ? (
@@ -580,31 +643,31 @@ export function App() {
           </div>
 
           {/* Right: Synced Caption Editor */}
-          <div className="flex flex-col rounded-2xl border border-slate-800 bg-slate-900/70 p-6 lg:col-span-6">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-white">
+          <div className="flex flex-col rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-6 dark:border-slate-800 dark:bg-slate-900/75">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                 Synced Captions
                 {captions.length > 0 && (
-                  <span className="ml-2 rounded-full bg-slate-800 px-2 py-0.5 text-xs font-normal text-slate-400">
+                  <span className="ml-2.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-sm font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                     {captions.length} lines
                   </span>
                 )}
               </h2>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={captions.length === 0}
                   onClick={() => void handleCopyTranscript()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-800/60 disabled:text-slate-500"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
                   {copied ? (
                     <>
-                      <Check className="h-3 w-3 text-emerald-400" />
+                      <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       Copied
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3 w-3" />
+                      <Copy className="h-4 w-4" />
                       Copy
                     </>
                   )}
@@ -615,9 +678,9 @@ export function App() {
                     type="button"
                     disabled={captions.length === 0}
                     onClick={() => handleExport(fmt)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-xs font-medium text-indigo-200 transition hover:bg-indigo-500/30 disabled:cursor-not-allowed disabled:border-slate-700 disabled:bg-slate-800/60 disabled:text-slate-500"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-200 dark:hover:bg-indigo-500/30 dark:disabled:border-slate-700 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-500"
                   >
-                    <Download className="h-3 w-3" />
+                    <Download className="h-4 w-4" />
                     .{fmt}
                   </button>
                 ))}
@@ -626,16 +689,16 @@ export function App() {
                     type="button"
                     disabled={captions.length === 0 || isExportingVideo}
                     onClick={() => void handleExportVideo()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
                   >
                     {isExportingVideo ? (
                       <>
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Exporting {exportProgress}%
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {exportProgress}%
                       </>
                     ) : (
                       <>
-                        <Film className="h-3 w-3" />
+                        <Film className="h-4 w-4" />
                         Video
                       </>
                     )}
@@ -645,13 +708,13 @@ export function App() {
             </div>
 
             {captions.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-8 text-center">
-                <p className="text-sm font-medium text-slate-300">
+              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/80 p-10 text-center dark:border-slate-800 dark:bg-slate-950/60">
+                <p className="text-base font-bold text-slate-700 dark:text-slate-200">
                   {isTranscribing
                     ? 'Whisper is listening to your clip...'
                     : 'No captions yet'}
                 </p>
-                <p className="mt-1 max-w-xs text-xs text-slate-500">
+                <p className="mt-2 max-w-sm text-sm leading-relaxed text-slate-500 dark:text-slate-400">
                   {isTranscribing
                     ? 'First run downloads the speech model once and caches it locally.'
                     : 'Drop a video or audio file on the left, then click Generate Subtitles to transcribe it locally.'}
@@ -675,30 +738,32 @@ export function App() {
         </div>
 
         {/* Trust & Privacy Strip */}
-        <section className="mt-10 grid grid-cols-1 gap-4 border-t border-slate-800/80 pt-8 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-4">
-            <h3 className="text-sm font-semibold text-white">Zero Uploads</h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-400">
+        <section className="mt-12 grid grid-cols-1 gap-5 border-t border-slate-200 pt-10 sm:grid-cols-3 dark:border-slate-800/80">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800/80 dark:bg-slate-900/50">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Zero Uploads
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
               Your videos and audio never leave your device. Transcription runs
               locally inside your browser tab via Whisper AI.
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-4">
-            <h3 className="text-sm font-semibold text-white">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800/80 dark:bg-slate-900/50">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Cached After First Run
             </h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              The speech model downloads once and stays saved in your browser
-              so future clips transcribe right away.
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              The speech model downloads once and stays saved in your browser so
+              future clips transcribe right away.
             </p>
           </div>
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/40 p-4">
-            <h3 className="text-sm font-semibold text-white">
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800/80 dark:bg-slate-900/50">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
               Free, Clean Exports
             </h3>
-            <p className="mt-1 text-xs leading-relaxed text-slate-400">
-              Edit captions inline, switch between YouTube and Reels pacing,
-              and export .SRT, .VTT, or .TXT with no watermark.
+            <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              Edit captions inline, style for YouTube or Reels, and export .SRT,
+              .VTT, .TXT, or captioned video with zero watermarks.
             </p>
           </div>
         </section>
