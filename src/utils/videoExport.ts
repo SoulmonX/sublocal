@@ -23,6 +23,16 @@ type SafariWindow = Window & {
   webkitAudioContext?: typeof AudioContext
 }
 
+type VideoWithRVFC = HTMLVideoElement & {
+  requestVideoFrameCallback?: (
+    callback: (
+      now: number,
+      metadata: { mediaTime: number; presentedFrames?: number }
+    ) => void
+  ) => number
+  cancelVideoFrameCallback?: (handle: number) => void
+}
+
 function isIOSDevice(): boolean {
   const ua = navigator.userAgent || ''
   return (
@@ -165,10 +175,9 @@ function drawCaptionOverlay(
 }
 
 /**
- * High-quality, frame-accurate offline MP4 export using WebCodecs via mediabunny.
- * - Never drops or freezes frames (not tied to real-time playback)
+ * Tier 1: High-quality, frame-accurate offline MP4 export using WebCodecs via mediabunny.
+ * - Faster than real-time, never drops or freezes frames
  * - Stream-copies original stereo audio untouched
- * - Preserves crisp HD quality and proper portrait rotation on iPhone .mov clips
  */
 async function exportViaMediabunny(
   file: File,
@@ -209,7 +218,6 @@ async function exportViaMediabunny(
     const srcH = videoTrack.displayHeight || 720
     const maxEdge = isIOSDevice() ? 1280 : 1920
     const scale = Math.min(1, maxEdge / Math.max(srcW, srcH))
-    // H.264 requires even pixel dimensions
     const outW = Math.max(2, Math.round(srcW * scale) & ~1)
     const outH = Math.max(2, Math.round(srcH * scale) & ~1)
 
@@ -275,7 +283,227 @@ async function exportViaMediabunny(
 }
 
 /**
- * Fallback real-time MediaRecorder export for browsers without WebCodecs.
+ * Tier 2: Exact-timestamp <video> -> CanvasSource + original audio packet passthrough.
+ * Ideal for iPhone 10-bit HDR HEVC .mov files when WebCodecs VideoDecoder can't decode
+ * HEVC directly, because:
+ * - <video> uses Apple's native hardware HEVC decoder
+ * - Every frame is stamped with its true `mediaTime` (so CPU pauses NEVER cause A/V drift)
+ * - Original stereo AAC audio packets are copied untouched straight from the input file
+ */
+async function exportViaVideoCanvasMediabunny(
+  file: File,
+  captions: CaptionSegment[],
+  style: CaptionStyle,
+  onProgress: (percent: number) => void
+): Promise<ExportedVideo> {
+  if (typeof VideoEncoder === 'undefined') {
+    throw new Error('VideoEncoder is unavailable in this browser.')
+  }
+
+  const {
+    ALL_FORMATS,
+    BlobSource,
+    BufferTarget,
+    CanvasSource,
+    EncodedAudioPacketSource,
+    EncodedPacketSink,
+    Input,
+    Mp4OutputFormat,
+    Output,
+    QUALITY_HIGH,
+  } = await import('mediabunny')
+
+  const ios = isIOSDevice()
+  const videoUrl = URL.createObjectURL(file)
+  const video = document.createElement('video') as VideoWithRVFC
+  video.src = videoUrl
+  video.playsInline = true
+  video.setAttribute('playsinline', '')
+  video.setAttribute('webkit-playsinline', '')
+  video.preload = 'auto'
+  video.muted = true
+  video.style.position = 'fixed'
+  video.style.left = '0'
+  video.style.top = '0'
+  video.style.width = '2px'
+  video.style.height = '2px'
+  video.style.opacity = '0.001'
+  video.style.zIndex = '-1'
+  video.style.pointerEvents = 'none'
+  document.body.appendChild(video)
+  video.load()
+
+  const input = new Input({
+    formats: ALL_FORMATS,
+    source: new BlobSource(file),
+  })
+
+  let rafId = 0
+  let rvfcId = 0
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      if (video.readyState >= 1) {
+        resolve()
+        return
+      }
+      video.onloadedmetadata = () => resolve()
+      video.onerror = () => reject(new Error('Failed to load video for export.'))
+    })
+
+    const maxEdge = ios ? 1280 : 1920
+    const scale = Math.min(
+      1,
+      maxEdge / Math.max(video.videoWidth || 1280, video.videoHeight || 720)
+    )
+    const width = Math.max(2, Math.round((video.videoWidth || 1280) * scale) & ~1)
+    const height = Math.max(2, Math.round((video.videoHeight || 720) * scale) & ~1)
+
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Could not initialize canvas renderer.')
+
+    const target = new BufferTarget()
+    const output = new Output({
+      format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
+      target,
+    })
+
+    const videoSource = new CanvasSource(canvas, {
+      codec: 'avc',
+      quality: QUALITY_HIGH,
+      keyFrameInterval: 2,
+    })
+    output.addVideoTrack(videoSource)
+
+    // Stream-copy original audio packets untouched if the container supports the codec
+    const audioTrack = await input.getPrimaryAudioTrack()
+    let audioSource: InstanceType<typeof EncodedAudioPacketSource> | null = null
+    let audioDecoderConfig: AudioDecoderConfig | null = null
+
+    if (audioTrack && audioTrack.codec) {
+      const mp4FriendlyAudio = new Set(['aac', 'mp3', 'opus', 'flac'])
+      if (mp4FriendlyAudio.has(audioTrack.codec)) {
+        audioDecoderConfig = await audioTrack.getDecoderConfig()
+        if (audioDecoderConfig) {
+          audioSource = new EncodedAudioPacketSource(audioTrack.codec)
+          output.addAudioTrack(audioSource)
+        }
+      }
+    }
+
+    await output.start()
+
+    // Start copying original audio packets in parallel while video frames encode
+    const audioCopyPromise = (async () => {
+      if (!audioTrack || !audioSource || !audioDecoderConfig) return
+      const sink = new EncodedPacketSink(audioTrack)
+      let first = true
+      for await (const packet of sink.packets()) {
+        await audioSource.add(
+          packet,
+          first ? { decoderConfig: audioDecoderConfig } : undefined
+        )
+        first = false
+      }
+      audioSource.close()
+    })()
+
+    // Capture video frames stamped with their exact `mediaTime`
+    let lastTimestamp = -1
+    let encodeChain: Promise<void> = Promise.resolve()
+
+    const pushFrame = (mediaTime: number) => {
+      const t = Math.max(0, mediaTime)
+      if (t <= lastTimestamp + 0.002) return
+      const frameDuration =
+        lastTimestamp >= 0 ? Math.min(0.2, Math.max(1 / 60, t - lastTimestamp)) : 1 / 30
+      lastTimestamp = t
+
+      ctx.drawImage(video, 0, 0, width, height)
+      const active = captions.find((seg) => t >= seg.start && t < seg.end)
+      if (active) {
+        drawCaptionOverlay(ctx, active.text, style, width, height)
+      }
+
+      if (video.duration > 0) {
+        onProgress(Math.min(98, Math.round((t / video.duration) * 100)))
+      }
+
+      encodeChain = encodeChain.then(() => videoSource.add(t, frameDuration))
+    }
+
+    video.currentTime = 0
+    await new Promise<void>((resolve) => {
+      if (video.readyState >= 2) {
+        resolve()
+        return
+      }
+      const done = () => resolve()
+      video.addEventListener('canplay', done, { once: true })
+      setTimeout(done, 800)
+    })
+
+    await video.play()
+
+    await new Promise<void>((resolve) => {
+      const finish = () => resolve()
+      video.onended = finish
+
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        const onFrame = (_now: number, meta: { mediaTime: number }) => {
+          pushFrame(meta.mediaTime)
+          if (!video.ended && !video.paused && video.requestVideoFrameCallback) {
+            rvfcId = video.requestVideoFrameCallback(onFrame)
+          }
+        }
+        rvfcId = video.requestVideoFrameCallback(onFrame)
+      } else {
+        const onRaf = () => {
+          if (video.readyState >= 2) {
+            pushFrame(video.currentTime)
+          }
+          if (!video.ended && !video.paused) {
+            rafId = requestAnimationFrame(onRaf)
+          }
+        }
+        rafId = requestAnimationFrame(onRaf)
+      }
+    })
+
+    await encodeChain
+    videoSource.close()
+    await audioCopyPromise
+    await output.finalize()
+
+    if (!target.buffer || target.buffer.byteLength === 0) {
+      throw new Error('Export produced an empty video file.')
+    }
+
+    onProgress(100)
+    return {
+      blob: new Blob([target.buffer], { type: 'video/mp4' }),
+      extension: 'mp4',
+      mimeType: 'video/mp4',
+    }
+  } finally {
+    cancelAnimationFrame(rafId)
+    if (rvfcId && typeof video.cancelVideoFrameCallback === 'function') {
+      video.cancelVideoFrameCallback(rvfcId)
+    }
+    input.dispose()
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+    video.remove()
+    URL.revokeObjectURL(videoUrl)
+  }
+}
+
+/**
+ * Tier 3: Fallback real-time MediaRecorder export for browsers without WebCodecs.
  */
 async function exportViaMediaRecorder(
   file: File,
@@ -302,8 +530,6 @@ async function exportViaMediaRecorder(
   if (ios) {
     video.muted = true
   }
-  // Keep inside the viewport (tiny & transparent behind page) so mobile Safari
-  // never throttles or freezes video frame decoding during export.
   video.style.position = 'fixed'
   video.style.left = '0'
   video.style.top = '0'
@@ -510,17 +736,23 @@ export async function exportCaptionedVideo(
 
   try {
     return await exportViaMediabunny(file, captions, style, onProgress)
-  } catch (err) {
-    console.warn('WebCodecs MP4 export unavailable, falling back to MediaRecorder:', err)
+  } catch (err1) {
+    console.warn('Tier 1 offline WebCodecs export failed, trying exact-timestamp CanvasSource:', err1)
     onProgress(0)
-    return await exportViaMediaRecorder(
-      file,
-      captions,
-      style,
-      onProgress,
-      audio16kMono,
-      audioCtx
-    )
+    try {
+      return await exportViaVideoCanvasMediabunny(file, captions, style, onProgress)
+    } catch (err2) {
+      console.warn('Tier 2 CanvasSource export failed, falling back to MediaRecorder:', err2)
+      onProgress(0)
+      return await exportViaMediaRecorder(
+        file,
+        captions,
+        style,
+        onProgress,
+        audio16kMono,
+        audioCtx
+      )
+    }
   } finally {
     if (audioCtx) {
       await audioCtx.close().catch(() => {})
