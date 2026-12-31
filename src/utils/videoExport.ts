@@ -3,6 +3,7 @@ import type { CaptionSegment, CaptionStyle } from '../types'
 export interface ExportedVideo {
   blob: Blob
   extension: 'mp4' | 'webm'
+  mimeType: string
 }
 
 const COLOR_HEX = {
@@ -17,9 +18,33 @@ const SIZE_RATIO = {
   lg: 0.064,
 }
 
-function pickSupportedMimeType(): { mimeType: string; extension: 'mp4' | 'webm' } {
+type SafariWindow = Window & {
+  webkitAudioContext?: typeof AudioContext
+}
+
+function isIOSDevice(): boolean {
+  const ua = navigator.userAgent || ''
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
+  )
+}
+
+function createAudioContext(): AudioContext {
+  const Ctx = window.AudioContext || (window as SafariWindow).webkitAudioContext
+  if (!Ctx) {
+    throw new Error('This browser does not support Web Audio.')
+  }
+  return new Ctx()
+}
+
+function pickSupportedMimeType(): {
+  mimeType?: string
+  extension: 'mp4' | 'webm'
+} {
   const candidates: Array<{ mimeType: string; extension: 'mp4' | 'webm' }> = [
     { mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', extension: 'mp4' },
+    { mimeType: 'video/mp4;codecs=avc1.42001F,mp4a.40.2', extension: 'mp4' },
     { mimeType: 'video/mp4', extension: 'mp4' },
     { mimeType: 'video/webm;codecs=vp9,opus', extension: 'webm' },
     { mimeType: 'video/webm;codecs=vp8,opus', extension: 'webm' },
@@ -27,12 +52,19 @@ function pickSupportedMimeType(): { mimeType: string; extension: 'mp4' | 'webm' 
   ]
 
   for (const c of candidates) {
-    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(c.mimeType)) {
-      return c
+    try {
+      if (
+        typeof MediaRecorder !== 'undefined' &&
+        MediaRecorder.isTypeSupported(c.mimeType)
+      ) {
+        return c
+      }
+    } catch {
+      // Ignore probe errors
     }
   }
 
-  return { mimeType: 'video/webm', extension: 'webm' }
+  return { mimeType: undefined, extension: isIOSDevice() ? 'mp4' : 'webm' }
 }
 
 function wrapLines(
@@ -135,34 +167,72 @@ export async function exportCaptionedVideo(
   file: File,
   captions: CaptionSegment[],
   style: CaptionStyle,
-  onProgress: (percent: number) => void
+  onProgress: (percent: number) => void,
+  audio16kMono?: Float32Array | null
 ): Promise<ExportedVideo> {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('Your browser does not support local video export.')
+  }
+
+  const ios = isIOSDevice()
+
+  // IMPORTANT for iOS Safari: create and resume AudioContext synchronously
+  // inside the user tap gesture before any `await`.
+  let audioCtx: AudioContext | null = null
+  try {
+    audioCtx = createAudioContext()
+    void audioCtx.resume().catch(() => {})
+  } catch {
+    audioCtx = null
   }
 
   const videoUrl = URL.createObjectURL(file)
   const video = document.createElement('video')
   video.src = videoUrl
   video.playsInline = true
-  video.crossOrigin = 'anonymous'
+  video.setAttribute('playsinline', '')
+  video.setAttribute('webkit-playsinline', '')
+  video.preload = 'auto'
+  // On iOS Safari, muting the hidden video guarantees video.play() is never
+  // blocked after async awaits, while we feed the extracted audio buffer
+  // directly into MediaStreamDestination.
+  if (ios) {
+    video.muted = true
+  }
+  // Attach off-screen so iOS Safari actively decodes video frames to canvas
+  video.style.position = 'fixed'
+  video.style.left = '-9999px'
+  video.style.top = '0'
+  video.style.width = '1px'
+  video.style.height = '1px'
+  video.style.opacity = '0.01'
+  video.style.pointerEvents = 'none'
+  document.body.appendChild(video)
+  video.load()
 
-  let audioCtx: AudioContext | null = null
   let rafId = 0
+  let bufferAudioSource: AudioBufferSourceNode | null = null
+  let canvasStream: MediaStream | null = null
 
   try {
     await new Promise<void>((resolve, reject) => {
+      if (video.readyState >= 1) {
+        resolve()
+        return
+      }
       video.onloadedmetadata = () => resolve()
       video.onerror = () => reject(new Error('Failed to load video for export.'))
     })
 
-    const maxEdge = 1920
+    // Keep resolution reasonable on iPhone so Safari never runs out of memory
+    const maxEdge = ios ? 1280 : 1920
     const scale = Math.min(
       1,
       maxEdge / Math.max(video.videoWidth || 1280, video.videoHeight || 720)
     )
-    const width = Math.max(2, Math.round((video.videoWidth || 1280) * scale))
-    const height = Math.max(2, Math.round((video.videoHeight || 720) * scale))
+    // H.264 requires even pixel dimensions
+    const width = Math.max(2, Math.round((video.videoWidth || 1280) * scale) & ~1)
+    const height = Math.max(2, Math.round((video.videoHeight || 720) * scale) & ~1)
 
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -170,24 +240,46 @@ export async function exportCaptionedVideo(
     const ctx = canvas.getContext('2d')
     if (!ctx) throw new Error('Could not initialize canvas renderer.')
 
-    audioCtx = new AudioContext()
-    await audioCtx.resume()
-    const source = audioCtx.createMediaElementSource(video)
-    const destination = audioCtx.createMediaStreamDestination()
-    source.connect(destination)
+    const tracks: MediaStreamTrack[] = []
+    canvasStream = canvas.captureStream(30)
+    tracks.push(...canvasStream.getVideoTracks())
 
-    const canvasStream = canvas.captureStream(30)
-    const combinedTracks = [
-      ...canvasStream.getVideoTracks(),
-      ...destination.stream.getAudioTracks(),
-    ]
-    const combinedStream = new MediaStream(combinedTracks)
+    if (audioCtx) {
+      await audioCtx.resume().catch(() => {})
+      const destination = audioCtx.createMediaStreamDestination()
 
-    const { mimeType, extension } = pickSupportedMimeType()
-    const recorder = new MediaRecorder(combinedStream, {
-      mimeType,
-      videoBitsPerSecond: 4_000_000,
-    })
+      if (ios && audio16kMono && audio16kMono.length > 0) {
+        // Feed already-extracted 16 kHz mono audio into the recorder stream
+        const audioBuffer = audioCtx.createBuffer(1, audio16kMono.length, 16000)
+        audioBuffer.copyToChannel(new Float32Array(audio16kMono), 0)
+        bufferAudioSource = audioCtx.createBufferSource()
+        bufferAudioSource.buffer = audioBuffer
+        bufferAudioSource.connect(destination)
+        tracks.push(...destination.stream.getAudioTracks())
+      } else if (!ios) {
+        const source = audioCtx.createMediaElementSource(video)
+        source.connect(destination)
+        tracks.push(...destination.stream.getAudioTracks())
+      }
+    }
+
+    const combinedStream = new MediaStream(tracks)
+    const picked = pickSupportedMimeType()
+
+    const recorderOptions: MediaRecorderOptions = {
+      videoBitsPerSecond: ios ? 2_500_000 : 4_000_000,
+    }
+    if (picked.mimeType) {
+      recorderOptions.mimeType = picked.mimeType
+    }
+
+    let recorder: MediaRecorder
+    try {
+      recorder = new MediaRecorder(combinedStream, recorderOptions)
+    } catch {
+      // Fallback: let browser choose its native default options
+      recorder = new MediaRecorder(combinedStream)
+    }
 
     const chunks: BlobPart[] = []
     recorder.ondataavailable = (e) => {
@@ -195,21 +287,34 @@ export async function exportCaptionedVideo(
     }
 
     const recordingDone = new Promise<Blob>((resolve, reject) => {
-      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }))
+      recorder.onstop = () => {
+        const actualType =
+          recorder.mimeType ||
+          picked.mimeType ||
+          (picked.extension === 'mp4' ? 'video/mp4' : 'video/webm')
+        const blob = new Blob(chunks, { type: actualType })
+        if (blob.size === 0) {
+          reject(new Error('Recorded video was empty. Please try again.'))
+          return
+        }
+        resolve(blob)
+      }
       recorder.onerror = () =>
         reject(new Error('Video recording failed during export.'))
     })
 
     const renderFrame = () => {
-      ctx.drawImage(video, 0, 0, width, height)
-      const t = video.currentTime
-      const active = captions.find((seg) => t >= seg.start && t < seg.end)
-      if (active) {
-        drawCaptionOverlay(ctx, active.text, style, width, height)
-      }
+      if (video.readyState >= 2) {
+        ctx.drawImage(video, 0, 0, width, height)
+        const t = video.currentTime
+        const active = captions.find((seg) => t >= seg.start && t < seg.end)
+        if (active) {
+          drawCaptionOverlay(ctx, active.text, style, width, height)
+        }
 
-      if (video.duration > 0) {
-        onProgress(Math.min(99, Math.round((t / video.duration) * 100)))
+        if (video.duration > 0) {
+          onProgress(Math.min(99, Math.round((t / video.duration) * 100)))
+        }
       }
 
       if (!video.ended && !video.paused) {
@@ -217,9 +322,32 @@ export async function exportCaptionedVideo(
       }
     }
 
-    recorder.start(250)
     video.currentTime = 0
+    // Wait briefly for the first frame to be drawable before starting
+    await new Promise<void>((resolve) => {
+      if (video.readyState >= 2) {
+        resolve()
+        return
+      }
+      const done = () => resolve()
+      video.addEventListener('canplay', done, { once: true })
+      setTimeout(done, 800)
+    })
+
+    // Draw initial frame so canvas stream immediately has pixels
+    ctx.drawImage(video, 0, 0, width, height)
+
+    // On iOS Safari, passing a timeslice to recorder.start() can corrupt MP4s
+    if (ios) {
+      recorder.start()
+    } else {
+      recorder.start(250)
+    }
+
     await video.play()
+    if (bufferAudioSource) {
+      bufferAudioSource.start(0)
+    }
     rafId = requestAnimationFrame(renderFrame)
 
     await new Promise<void>((resolve) => {
@@ -228,15 +356,39 @@ export async function exportCaptionedVideo(
 
     ctx.drawImage(video, 0, 0, width, height)
     onProgress(100)
-    recorder.stop()
+
+    if (bufferAudioSource) {
+      try {
+        bufferAudioSource.stop()
+      } catch {
+        // Already stopped
+      }
+    }
+
+    if (recorder.state !== 'inactive') {
+      recorder.stop()
+    }
 
     const blob = await recordingDone
-    return { blob, extension }
+    const actualMime = blob.type || recorder.mimeType || 'video/mp4'
+    const extension: 'mp4' | 'webm' = actualMime.includes('webm') ? 'webm' : 'mp4'
+    return { blob, extension, mimeType: actualMime }
   } finally {
     cancelAnimationFrame(rafId)
+    if (bufferAudioSource) {
+      try {
+        bufferAudioSource.stop()
+      } catch {
+        // Ignore
+      }
+    }
+    if (canvasStream) {
+      canvasStream.getTracks().forEach((t) => t.stop())
+    }
     video.pause()
     video.removeAttribute('src')
     video.load()
+    video.remove()
     URL.revokeObjectURL(videoUrl)
     if (audioCtx) {
       await audioCtx.close().catch(() => {})

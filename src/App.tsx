@@ -12,6 +12,7 @@ import {
   Languages,
   Sun,
   Moon,
+  Share2,
 } from 'lucide-react'
 import { UploadZone } from './components/UploadZone'
 import { VideoPreview } from './components/VideoPreview'
@@ -76,6 +77,12 @@ export function App() {
   const [copied, setCopied] = useState(false)
   const [isExportingVideo, setIsExportingVideo] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
+  const [exportedVideo, setExportedVideo] = useState<{
+    url: string
+    fileName: string
+    blob: Blob
+    mimeType: string
+  } | null>(null)
   const [isLoadingSample, setIsLoadingSample] = useState(false)
 
   const workerRef = useRef<Worker | null>(null)
@@ -153,6 +160,10 @@ export function App() {
     setRawCaptions([])
     setCaptions([])
     setTranscribeError(null)
+    setExportedVideo((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url)
+      return null
+    })
     setCurrentTime(0)
 
     extractAudio16kMono(file)
@@ -351,23 +362,36 @@ export function App() {
     setIsExportingVideo(true)
     setExportProgress(0)
     setTranscribeError(null)
+    setExportedVideo((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url)
+      return null
+    })
 
     try {
-      const { blob, extension } = await exportCaptionedVideo(
+      const { blob, extension, mimeType } = await exportCaptionedVideo(
         file,
         captions,
         captionStyle,
-        setExportProgress
+        setExportProgress,
+        audioData
       )
       const baseName = getBaseFileName(file.name)
+      const fileName = `${baseName}-captioned.${extension}`
       const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `${baseName}-captioned.${extension}`
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      URL.revokeObjectURL(url)
+      setExportedVideo({ url, fileName, blob, mimeType })
+
+      // Trigger automatic download on desktop browsers (keep URL alive for iOS Save/Share)
+      const isIOS =
+        /iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+        (/Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+      if (!isIOS) {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = fileName
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+      }
     } catch (err) {
       setTranscribeError(
         err instanceof Error ? err.message : 'Video export failed.'
@@ -375,6 +399,31 @@ export function App() {
     } finally {
       setIsExportingVideo(false)
     }
+  }
+
+  const handleShareExportedVideo = async () => {
+    if (!exportedVideo) return
+    const videoFile = new File([exportedVideo.blob], exportedVideo.fileName, {
+      type: exportedVideo.mimeType || 'video/mp4',
+    })
+    if (navigator.canShare?.({ files: [videoFile] })) {
+      try {
+        await navigator.share({
+          files: [videoFile],
+          title: exportedVideo.fileName,
+        })
+        return
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return
+      }
+    }
+    // Fallback direct download
+    const link = document.createElement('a')
+    link.href = exportedVideo.url
+    link.download = exportedVideo.fileName
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
   }
 
   const activeSegment =
@@ -708,6 +757,33 @@ export function App() {
                 )}
               </div>
             </div>
+
+            {exportedVideo && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm dark:border-emerald-500/30 dark:bg-emerald-500/10">
+                <div className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-200">
+                  <Check className="h-4 w-4 shrink-0" />
+                  <span>Captioned video ready!</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleShareExportedVideo()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-sm font-bold text-white transition hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+                  >
+                    <Share2 className="h-4 w-4" />
+                    Save / Share
+                  </button>
+                  <a
+                    href={exportedVideo.url}
+                    download={exportedVideo.fileName}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-slate-900 dark:text-emerald-200 dark:hover:bg-emerald-500/20"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download
+                  </a>
+                </div>
+              </div>
+            )}
 
             {captions.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/80 p-10 text-center dark:border-slate-800 dark:bg-slate-950/60">
