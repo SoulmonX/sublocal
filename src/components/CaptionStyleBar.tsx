@@ -72,7 +72,7 @@ export function CaptionStyleBar({ style, onChange }: CaptionStyleBarProps) {
 
         {/* Size */}
         <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-950/80">
-          {(['sm', 'md', 'lg'] as CaptionSize[]).map((sz) => (
+          {(['xs', 'sm', 'md', 'lg'] as CaptionSize[]).map((sz) => (
             <button
               key={sz}
               type="button"

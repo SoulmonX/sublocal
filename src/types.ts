@@ -8,7 +8,7 @@ export interface CaptionSegment {
 }
 
 export type CaptionPosition = 'top' | 'middle' | 'bottom'
-export type CaptionSize = 'sm' | 'md' | 'lg'
+export type CaptionSize = 'xs' | 'sm' | 'md' | 'lg'
 export type CaptionColor = 'white' | 'yellow' | 'cyan'
 export type CaptionBackdrop = 'pill' | 'outline'
 
@@ -22,7 +22,7 @@ export interface CaptionStyle {
 
 export const DEFAULT_CAPTION_STYLE: CaptionStyle = {
   position: 'bottom',
-  size: 'md',
+  size: 'sm',
   color: 'white',
   backdrop: 'pill',
   uppercase: false,

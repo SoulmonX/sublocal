@@ -25,15 +25,16 @@ interface VideoPreviewProps {
 }
 
 const POSITION_CLASSES = {
-  top: 'top-4',
+  top: 'top-3 sm:top-4',
   middle: 'top-1/2 -translate-y-1/2',
-  bottom: 'bottom-14',
+  bottom: 'bottom-10 sm:bottom-12',
 }
 
 const SIZE_CLASSES = {
-  sm: 'text-sm',
-  md: 'text-base',
-  lg: 'text-xl',
+  xs: 'text-[10px] sm:text-xs',
+  sm: 'text-xs sm:text-sm',
+  md: 'text-sm sm:text-base',
+  lg: 'text-base sm:text-xl',
 }
 
 const COLOR_CLASSES = {
@@ -59,13 +60,13 @@ export function VideoPreview({
   const sizeMB = (file.size / (1024 * 1024)).toFixed(1)
 
   const overlayTextClass = [
-    'text-center font-bold leading-snug',
+    'max-w-[92%] text-center font-bold leading-snug',
     SIZE_CLASSES[captionStyle.size],
     COLOR_CLASSES[captionStyle.color],
     captionStyle.uppercase ? 'uppercase tracking-wide' : '',
     captionStyle.backdrop === 'pill'
-      ? 'rounded-xl bg-black/80 px-4 py-2 shadow-lg backdrop-blur-xs'
-      : 'px-2 py-1 [text-shadow:_0_2px_6px_rgb(0_0_0_/_95%),_0_0_3px_rgb(0_0_0)]',
+      ? 'rounded-lg bg-black/80 px-2.5 py-1 sm:px-3.5 sm:py-1.5 shadow-lg backdrop-blur-xs'
+      : 'px-2 py-0.5 [text-shadow:_0_2px_6px_rgb(0_0_0_/_95%),_0_0_3px_rgb(0_0_0)]',
   ].join(' ')
 
   return (
@@ -136,7 +137,7 @@ export function VideoPreview({
             />
             {activeCaption && (
               <div
-                className={`pointer-events-none absolute inset-x-4 flex justify-center ${POSITION_CLASSES[captionStyle.position]}`}
+                className={`pointer-events-none absolute inset-x-2.5 sm:inset-x-4 flex justify-center ${POSITION_CLASSES[captionStyle.position]}`}
               >
                 <span className={overlayTextClass}>{activeCaption}</span>
               </div>

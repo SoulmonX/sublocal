@@ -13,9 +13,10 @@ const COLOR_HEX = {
 }
 
 const SIZE_RATIO = {
-  sm: 0.036,
-  md: 0.048,
-  lg: 0.064,
+  xs: 0.024,
+  sm: 0.032,
+  md: 0.044,
+  lg: 0.06,
 }
 
 type SafariWindow = Window & {
@@ -119,7 +120,7 @@ function drawCaptionOverlay(
   height: number
 ) {
   const text = style.uppercase ? rawText.toUpperCase() : rawText
-  const fontSize = Math.max(16, Math.round(height * SIZE_RATIO[style.size]))
+  const fontSize = Math.max(12, Math.round(height * SIZE_RATIO[style.size]))
   const lineHeight = Math.round(fontSize * 1.32)
   const padX = Math.round(fontSize * 0.7)
   const padY = Math.round(fontSize * 0.42)
