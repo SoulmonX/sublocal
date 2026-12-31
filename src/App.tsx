@@ -13,6 +13,8 @@ import {
   Sun,
   Moon,
   Share2,
+  Coffee,
+  X,
 } from 'lucide-react'
 import { UploadZone } from './components/UploadZone'
 import { VideoPreview } from './components/VideoPreview'
@@ -28,6 +30,7 @@ import {
   getBaseFileName,
 } from './utils/export'
 import { exportCaptionedVideo } from './utils/videoExport'
+import { SUPPORT_URL } from './config'
 import {
   DEFAULT_CAPTION_STYLE,
   WHISPER_LANGUAGES,
@@ -83,6 +86,8 @@ export function App() {
     blob: Blob
     mimeType: string
   } | null>(null)
+  const [showTipPrompt, setShowTipPrompt] = useState(false)
+  const [tipDismissed, setTipDismissed] = useState(false)
   const [isLoadingSample, setIsLoadingSample] = useState(false)
 
   const workerRef = useRef<Worker | null>(null)
@@ -346,12 +351,14 @@ export function App() {
         'text/plain;charset=utf-8'
       )
     }
+    if (!tipDismissed) setShowTipPrompt(true)
   }
 
   const handleCopyTranscript = async () => {
     if (captions.length === 0) return
     await navigator.clipboard.writeText(buildTXT(captions))
     setCopied(true)
+    if (!tipDismissed) setShowTipPrompt(true)
     setTimeout(() => setCopied(false), 1800)
   }
 
@@ -379,6 +386,7 @@ export function App() {
       const fileName = `${baseName}-captioned.${extension}`
       const url = URL.createObjectURL(blob)
       setExportedVideo({ url, fileName, blob, mimeType })
+      if (!tipDismissed) setShowTipPrompt(true)
 
       // Trigger automatic download on desktop browsers (keep URL alive for iOS Save/Share)
       const isIOS =
@@ -450,11 +458,24 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-sm font-semibold text-emerald-700 sm:inline-flex dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-sm font-semibold text-emerald-700 md:inline-flex dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
               <ShieldCheck className="h-4 w-4" />
               100% Local · Zero Uploads
             </div>
+
+            {SUPPORT_URL && (
+              <a
+                href={SUPPORT_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300 dark:hover:bg-amber-500/25"
+                title="Support SubLocal"
+              >
+                <Coffee className="h-4 w-4" />
+                <span className="hidden sm:inline">Support</span>
+              </a>
+            )}
 
             <button
               type="button"
@@ -782,6 +803,40 @@ export function App() {
                     <Download className="h-4 w-4" />
                     Download
                   </a>
+                </div>
+              </div>
+            )}
+
+            {SUPPORT_URL && showTipPrompt && !tipDismissed && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm dark:border-amber-500/30 dark:bg-amber-500/10">
+                <div className="flex items-center gap-2.5 text-amber-900 dark:text-amber-200">
+                  <Coffee className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>
+                    <strong className="font-bold">Saved you time?</strong>{' '}
+                    SubLocal is 100% free &amp; watermark-free.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={SUPPORT_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-sm font-bold text-slate-950 shadow-xs transition hover:bg-amber-400"
+                  >
+                    <Coffee className="h-4 w-4" />
+                    Buy me a coffee
+                  </a>
+                  <button
+                    type="button"
+                    aria-label="Dismiss support message"
+                    onClick={() => {
+                      setTipDismissed(true)
+                      setShowTipPrompt(false)
+                    }}
+                    className="rounded-lg p-1 text-amber-700/70 transition hover:bg-amber-200/60 hover:text-amber-900 dark:text-amber-300/70 dark:hover:bg-amber-500/20 dark:hover:text-amber-100"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
               </div>
             )}
