@@ -203,6 +203,62 @@ export function App() {
     )
   }
 
+  const handleAdjustTime = (
+    id: string,
+    field: 'start' | 'end',
+    delta: number
+  ) => {
+    const maxEnd = duration ?? 36000
+    setCaptions((prev) =>
+      prev.map((seg) => {
+        if (seg.id !== id) return seg
+        if (field === 'start') {
+          const nextStart = Math.max(
+            0,
+            Math.min(seg.end - 0.2, Number((seg.start + delta).toFixed(2)))
+          )
+          return { ...seg, start: nextStart }
+        }
+        const nextEnd = Math.min(
+          maxEnd,
+          Math.max(seg.start + 0.2, Number((seg.end + delta).toFixed(2)))
+        )
+        return { ...seg, end: nextEnd }
+      })
+    )
+  }
+
+  const handleMergeNext = (id: string) => {
+    setCaptions((prev) => {
+      const idx = prev.findIndex((seg) => seg.id === id)
+      if (idx === -1 || idx >= prev.length - 1) return prev
+      const current = prev[idx]
+      const next = prev[idx + 1]
+      const merged: CaptionSegment = {
+        ...current,
+        end: next.end,
+        text: `${current.text.trim()} ${next.text.trim()}`.trim(),
+      }
+      return [...prev.slice(0, idx), merged, ...prev.slice(idx + 2)]
+    })
+  }
+
+  const handleAddLine = () => {
+    const maxEnd = duration ?? 36000
+    setCaptions((prev) => {
+      const lastEnd = prev.length > 0 ? prev[prev.length - 1].end : currentTime
+      const start = Math.min(lastEnd, Math.max(0, maxEnd - 0.5))
+      const end = Math.min(maxEnd, Number((start + 2).toFixed(2)))
+      const newSeg: CaptionSegment = {
+        id: `seg-custom-${Date.now()}`,
+        start: Number(start.toFixed(2)),
+        end: Math.max(end, Number((start + 0.2).toFixed(2))),
+        text: 'New caption line',
+      }
+      return [...prev, newSeg]
+    })
+  }
+
   const handleDelete = (id: string) => {
     setCaptions((prev) => prev.filter((seg) => seg.id !== id))
   }
@@ -583,6 +639,9 @@ export function App() {
                 onPresetChange={handlePresetChange}
                 onSeek={handleSeek}
                 onUpdateText={handleUpdateText}
+                onAdjustTime={handleAdjustTime}
+                onMergeNext={handleMergeNext}
+                onAddLine={handleAddLine}
                 onDelete={handleDelete}
               />
             )}
