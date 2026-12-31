@@ -165,7 +165,9 @@ export function App() {
         if (cancelled) return
         console.error(err)
         setAudioError(
-          'Could not decode audio from this file. Try an MP4, WebM, MP3, or WAV file.'
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not decode audio from this file. Try an MP4, MOV, WebM, MP3, or WAV file.'
         )
       })
       .finally(() => {
